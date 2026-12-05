@@ -3459,6 +3459,8 @@ E.__PID = { n = 0 }
 E.__ENT = { n = 0 }
 E.__SKIPP = {}
 E.__PF = R.setmetatable({}, { __mode = "k" })
+-- v15.2 closure factories (normalize152): factory -> proto table
+E.__PFAC = R.setmetatable({}, { __mode = "k" })
 E.__PLAST = {}
 if CFG.fold ~= false then
 	CHAIN.pf, CHAIN.pid, CHAIN.plast = E.__PF, E.__PID, E.__PLAST
@@ -3748,6 +3750,10 @@ do
 				if fname[v] then return '{"f":"' .. fname[v] .. '"}' end
 				if not fids[v] then nfid += 1; fids[v] = nfid end
 				-- a VM closure: its proto (the devirtualizer lifts it as a closure)
+				local fac = R.rawget(E.__PFAC, v)
+				if R.type(fac) == "table" then
+					return '{"lf":' .. fids[v] .. ',"pf":' .. enc(fac) .. ',"fac":1}'
+				end
 				local pf = R.rawget(E.__PF, v)
 				if R.type(pf) == "table" then
 					return '{"lf":' .. fids[v] .. ',"pf":' .. enc(pf) .. '}'
