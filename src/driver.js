@@ -220,6 +220,8 @@ async function run(job) {
           args: {
             budget: args.budget,
             timeout: args.timeout,
+            // read by harness.Runner.run when the long-lived harness fails
+            keep_harness: args.keepHarness || false,
             devirt_rounds: args.devirtRounds || 200,
             studio: false,
             no_fold: args.noFold || false,
