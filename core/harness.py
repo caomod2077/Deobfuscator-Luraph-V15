@@ -301,6 +301,10 @@ class HarnessServer:
         return m.group(1), None
 
     def request(self, cfg, timeout, mode="dump"):
+        if self.eof:
+            # reply() closed this server (and removed its directory) when the
+            # process exited: report it so the caller falls back to fresh runs
+            return None, "harness process exited"
         req, buf = cfg.get("force_req") or "", cfg.get("force_buf") or ""
         if len(req) + len(buf) < 2000 and re.fullmatch(r"[\w,@.;=+/:*\-]*", req + buf):
 
