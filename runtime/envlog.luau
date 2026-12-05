@@ -4145,7 +4145,12 @@ do
 				end
 				for path in string.gmatch(req, "[^;]+") do
 					local ok, v = R.pcall(decodeAny, path, sessDerived, sessForced)
-					R.insert(vals, '["' .. path .. '",' .. (ok and v ~= nil and enc(v) or "null") .. "]")
+					-- paths carry the lifter's repr of byte-string keys (b'\x07'):
+					-- escape them so the reply stays valid JSON
+					local jpath = R.gsub(path, '[%c"\\]', function(c)
+						return R.fmt("\\u%04x", R.byte(c))
+					end)
+					R.insert(vals, '["' .. jpath .. '",' .. (ok and v ~= nil and enc(v) or "null") .. "]")
 				end
 				local parts = {}
 				local j = start
