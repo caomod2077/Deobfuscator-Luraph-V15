@@ -140,6 +140,14 @@ def devirtualize(job, ppath, dpath, cfg, rerun, chunk_paths=(), live=None, devir
             break
         with open(ppath, "w", encoding="utf-8", newline="\n") as f:
             f.write(m.group(1))
+    if text is None:
+        # a constant round failed before the first full lift: lift with the
+        # constants the dump has rather than writing nothing
+        print("[*] devirtualizing with the constants decoded so far...", file=sys.stderr)
+        text, stats, reqs, bufs = devirt.run_big_stack(devirt.lift_program, job.source_path, ppath,
+                                                       chunk_paths, None)
+        print("[*]   %d functions, %d unlifted blocks, %d unstructured jumps"
+              % (stats["functions"], stats["errors"], stats["fallbacks"]), file=sys.stderr)
     header = job.credit_header()
     prefix = (header + "\n") if header else ""
     job.write(dpath, prefix + devirt.finish_text(text) + "\n")
