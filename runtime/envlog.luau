@@ -3718,6 +3718,9 @@ do
 			end
 		end
 		local stop = { [E] = "ENV" }
+		-- the script's globals are the logging proxy (ENV is replaced by it
+		-- before the run); v15.2 keeps getfenv() in a VM-object field
+		if R.type(ENV) == "table" then stop[ENV] = "ENV" end
 		for _, lib in R.ipairs(LIBS) do
 			local t = R.rawget(E, lib)
 			if R.type(t) == "table" then stop[t] = lib end
