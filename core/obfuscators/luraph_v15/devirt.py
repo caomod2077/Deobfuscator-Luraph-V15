@@ -360,6 +360,7 @@ class Dump:
                 pf = v.get("pf")
                 if pf is not None and "t" in pf:
                     f.pf_tid = pf["t"]
+                f.factory = bool(v.get("fac"))
             return f
         if "num" in v:
             return {"inf": float("inf"), "-inf": float("-inf"), "nan": float("nan"), "-0": -0.0}[v["num"]]
@@ -379,6 +380,7 @@ class OpaqueFn:
         self.lfid = lfid
         self.node = None
         self.pf_tid = None      
+        self.factory = False    # v15.2 closure factory (normalize152)
 
 class FrameArg(Global):
     """The caller's register frame passed as a call argument (a register
@@ -448,6 +450,12 @@ def iter_nodes(n):
             for v in reversed(curr):
                 stack.append(v)
 
+# v15.2 (normalize152): extra closure-factory args (lazy-decrypt keys) per
+# proto table id, from factory calls the lifter saw; and each proto's runtime
+# captures by proto table id (root protos made outside any walked closure op).
+FACTORY_EXTRA = {}
+CAP_BY_TID = {}
+
 class VMModel:
     def __init__(self, info, dispatch_nodes, ctor_funcs):
         self.info = info
@@ -458,6 +466,14 @@ class VMModel:
         self.maker_decls = {}
         for k, nm in vmmap._decls_in(self.maker).items():
             self.maker_decls.setdefault(nm, []).append(k)
+        ui = info.get("upvals_index", 2)
+        alias = {}
+        for st in self.maker["body"]["body"]:
+            if st["type"] == "AstStatLocal":
+                for var, val in zip(st["vars"], st["values"]):
+                    if val["type"] == "AstExprLocal":
+                        alias.setdefault(val["local"]["location"], var["name"])
+        self.extra_names = [alias.get(a["location"]) for a in self.maker["args"][ui + 1:]]
         body = self.vm["body"]["body"]
 
         self.tcall_idx = None
@@ -563,6 +579,18 @@ class VMModel:
         n = len(self.maker["args"])
         vals = [None] * max(n, 3, self.proto_index() + 1, self.upvals_index() + 1)
         vals[0], vals[self.proto_index()], vals[self.upvals_index()] = vmobj, proto, upvals
+        names = getattr(self, "extra_names", None)
+        if names:
+            tid = getattr(proto, "tid", None)
+            extra = FACTORY_EXTRA.get(tid)
+            if extra is None:
+                cap = CAP_BY_TID.get(tid)
+                extra = [cap.get(nm) if (cap is not None and nm) else None for nm in names]
+            ui = self.upvals_index()
+            while len(vals) < ui + 1 + len(extra):
+                vals.append(None)
+            for i, x in enumerate(extra[:len(names)]):
+                vals[ui + 1 + i] = x
         return vals
 
     def proto_of(self, cap):
@@ -1858,6 +1886,16 @@ class ProtoLifter:
             vals = args.items
             pi = self.vm.proto_index()
             return Multi([vals[pi] if len(vals) > pi else None])
+        if isinstance(fn, OpaqueFn) and getattr(fn, "factory", False) and fn.pf_tid is not None:
+            proto = self.dump.tables.get(fn.pf_tid)
+            items = list(args.items)
+            if isinstance(proto, LTable):
+                FACTORY_EXTRA.setdefault(proto.tid, items[1:])
+                pi, ui = self.vm.proto_index(), self.vm.upvals_index()
+                vals = [None] * max(pi, ui) + [None] * 2
+                vals[0], vals[pi] = self.vmobj, proto
+                vals[ui] = items[0] if items else None
+                return self.make_closure(Multi(vals))
         if isinstance(fn, OpaqueFn):
             node = self.vm_fn_node(fn)
             if node is not None and node is self.vm.maker:
@@ -3002,6 +3040,13 @@ class Program:
                 self.ctors[id(vm)] = ctor
                 vm.src_lines = lines
         self.dump.vm_names = {vm.maker["args"][0]["name"] for vm in self.vms.values()}
+        # table ids are per dump: drop what an earlier dump registered
+        FACTORY_EXTRA.clear()
+        CAP_BY_TID.clear()
+        for cap in self.dump.protos.values():
+            p = cap.get("self")
+            if isinstance(p, LTable) and p.tid is not None:
+                CAP_BY_TID.setdefault(p.tid, cap)
 
         for cap in self.dump.protos.values():
             try:

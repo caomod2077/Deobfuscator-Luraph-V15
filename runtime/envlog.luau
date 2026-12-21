@@ -3459,6 +3459,8 @@ E.__PID = { n = 0 }
 E.__ENT = { n = 0 }
 E.__SKIPP = {}
 E.__PF = R.setmetatable({}, { __mode = "k" })
+-- v15.2 closure factories (normalize152): factory -> proto table
+E.__PFAC = R.setmetatable({}, { __mode = "k" })
 E.__PLAST = {}
 if CFG.fold ~= false then
 	CHAIN.pf, CHAIN.pid, CHAIN.plast = E.__PF, E.__PID, E.__PLAST
@@ -3718,6 +3720,9 @@ do
 			end
 		end
 		local stop = { [E] = "ENV" }
+		-- the script's globals are the logging proxy (ENV is replaced by it
+		-- before the run); v15.2 keeps getfenv() in a VM-object field
+		if R.type(ENV) == "table" then stop[ENV] = "ENV" end
 		for _, lib in R.ipairs(LIBS) do
 			local t = R.rawget(E, lib)
 			if R.type(t) == "table" then stop[t] = lib end
@@ -3745,6 +3750,10 @@ do
 				if fname[v] then return '{"f":"' .. fname[v] .. '"}' end
 				if not fids[v] then nfid += 1; fids[v] = nfid end
 				-- a VM closure: its proto (the devirtualizer lifts it as a closure)
+				local fac = R.rawget(E.__PFAC, v)
+				if R.type(fac) == "table" then
+					return '{"lf":' .. fids[v] .. ',"pf":' .. enc(fac) .. ',"fac":1}'
+				end
 				local pf = R.rawget(E.__PF, v)
 				if R.type(pf) == "table" then
 					return '{"lf":' .. fids[v] .. ',"pf":' .. enc(pf) .. '}'
@@ -4145,7 +4154,12 @@ do
 				end
 				for path in string.gmatch(req, "[^;]+") do
 					local ok, v = R.pcall(decodeAny, path, sessDerived, sessForced)
-					R.insert(vals, '["' .. path .. '",' .. (ok and v ~= nil and enc(v) or "null") .. "]")
+					-- paths carry the lifter's repr of byte-string keys (b'\x07'):
+					-- escape them so the reply stays valid JSON
+					local jpath = R.gsub(path, '[%c"\\]', function(c)
+						return R.fmt("\\u%04x", R.byte(c))
+					end)
+					R.insert(vals, '["' .. jpath .. '",' .. (ok and v ~= nil and enc(v) or "null") .. "]")
 				end
 				local parts = {}
 				local j = start
